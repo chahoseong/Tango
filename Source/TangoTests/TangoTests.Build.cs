@@ -18,7 +18,7 @@ public class TangoTests : ModuleRules
 			"CoreUObject",
 			"Engine",
 			"CQTest",
-			"Tango"
+			"TangoGame"
 		]);
 	}
 }

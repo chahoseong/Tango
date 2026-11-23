@@ -15,7 +15,7 @@
  * To add an input later (e.g. acceleration for Start/Stop states): copy one more field, compute one more value.
  */
 UCLASS()
-class TANGO_API UTangoAnimInstance : public UAnimInstance
+class TANGOGAME_API UTangoAnimInstance : public UAnimInstance
 {
 	GENERATED_BODY()
 

@@ -23,7 +23,7 @@ namespace TangoCharacterMath
 	 * @return                 Direction to pass to AddMovementInput(). Must lie in the horizontal plane (Z = 0),
 	 *                         so looking up or down never changes the movement speed.
 	 */
-	TANGO_API FVector ComputeMoveDirection(const FRotator& ControlRotation, const FVector2D& MoveInput);
+	TANGOGAME_API FVector ComputeMoveDirection(const FRotator& ControlRotation, const FVector2D& MoveInput);
 
 	/**
 	 * [2] Converts an engine pitch to the Aim Offset's input range.
@@ -32,7 +32,7 @@ namespace TangoCharacterMath
 	 *                  RemoteViewPitch16 and comes in [0, 360), so looking 10 degrees down arrives as 350.
 	 * @return          Signed pitch in [-90, 90]: positive = looking up, negative = looking down.
 	 */
-	TANGO_API float NormalizeAimPitch(float RawPitch);
+	TANGOGAME_API float NormalizeAimPitch(float RawPitch);
 
 	/**
 	 * [3] Moves the displayed pitch one frame toward the replicated pitch (simulated proxies only).
@@ -43,5 +43,5 @@ namespace TangoCharacterMath
 	 * @param InterpSpeed   Larger = follows faster (less smoothing, less delay).
 	 * @return              New displayed pitch. Must never overshoot Target.
 	 */
-	TANGO_API float InterpAimPitch(float Current, float Target, float DeltaSeconds, float InterpSpeed);
+	TANGOGAME_API float InterpAimPitch(float Current, float Target, float DeltaSeconds, float InterpSpeed);
 }

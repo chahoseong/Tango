@@ -21,7 +21,7 @@ struct FInputActionValue;
  * is pitch - handled by the engine's RemoteViewPitch16 and read through GetBaseAimRotation().
  */
 UCLASS()
-class TANGO_API ATangoCharacter : public ACharacter
+class TANGOGAME_API ATangoCharacter : public ACharacter
 {
 	GENERATED_BODY()
 

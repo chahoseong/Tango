@@ -2,9 +2,9 @@
 
 using UnrealBuildTool;
 
-public class Tango : ModuleRules
+public class TangoGame : ModuleRules
 {
-	public Tango(ReadOnlyTargetRules Target) : base(Target)
+	public TangoGame(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 		

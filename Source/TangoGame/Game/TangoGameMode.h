@@ -13,7 +13,7 @@
  * asset references), so BP_TangoGameMode derives from this class and picks the pawn in its defaults.
  */
 UCLASS()
-class TANGO_API ATangoGameMode : public AGameModeBase
+class TANGOGAME_API ATangoGameMode : public AGameModeBase
 {
 	GENERATED_BODY()
 };

@@ -5,7 +5,7 @@
 	"Description": "",
 	"Modules": [
 		{
-			"Name": "Tango",
+			"Name": "TangoGame",
 			"Type": "Runtime",
 			"LoadingPhase": "Default"
 		},
