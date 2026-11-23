@@ -22,5 +22,9 @@ public class Tango : ModuleRules
 			"GameplayTasks",
 			"NetCore"
 		]);
+
+		PrivateDependencyModuleNames.AddRange([
+			"AnimGraphRuntime" // UKismetAnimationLibrary::CalculateDirection
+		]);
 	}
 }

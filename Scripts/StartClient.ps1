@@ -24,7 +24,9 @@ param(
     # Absolute log path. Default: Saved\Logs\Local\Client-<Name>.log
     [string]$LogPath,
     [int]$ResX = 1280,
-    [int]$ResY = 720
+    [int]$ResY = 720,
+    # Console commands run at startup, e.g. 'tango.Debug.AimLog 1' (passed as one -ExecCmds, comma-separated).
+    [string[]]$ExecCmds = @()
 )
 
 $ErrorActionPreference = 'Stop'
@@ -34,9 +36,12 @@ if (-not $LogPath) { $LogPath = Get-TangoLogPath -Folder 'Local' -FileName "Clie
 Remove-Item $LogPath -ErrorAction SilentlyContinue
 
 $exe = Get-TangoExe -Role Client
-Write-Host "Starting client '$Name' -> $Address, NetEmulation=$NetEmulation (log: $LogPath)"
-Start-Process $exe -PassThru -ArgumentList @(
+$arguments = @(
     $Address, '-windowed', "-ResX=$ResX", "-ResY=$ResY",
     "-PktEmulationProfile=$NetEmulation",
     "-abslog=`"$LogPath`""
 )
+if ($ExecCmds.Count -gt 0) { $arguments += "-ExecCmds=`"$($ExecCmds -join ',')`"" }
+
+Write-Host "Starting client '$Name' -> $Address, NetEmulation=$NetEmulation (log: $LogPath)"
+Start-Process $exe -PassThru -ArgumentList $arguments
