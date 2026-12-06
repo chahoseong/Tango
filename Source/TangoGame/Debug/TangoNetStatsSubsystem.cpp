@@ -33,6 +33,44 @@ namespace
 		TEXT("Show the network emulation overlay (configured vs measured RTT / jitter / loss)."));
 
 	constexpr float LogIntervalSeconds = 1.f;
+	constexpr float ScheduleTickSeconds = 0.05f;
+
+	UTangoNetStatsSubsystem* FindNetStatsSubsystem()
+	{
+		if (!GEngine)
+		{
+			return nullptr;
+		}
+		for (const FWorldContext& Context : GEngine->GetWorldContexts())
+		{
+			if ((Context.WorldType == EWorldType::Game || Context.WorldType == EWorldType::PIE) && Context.OwningGameInstance)
+			{
+				return Context.OwningGameInstance->GetSubsystem<UTangoNetStatsSubsystem>();
+			}
+		}
+		return nullptr;
+	}
+
+	FAutoConsoleCommandWithArgsAndOutputDevice CmdTangoEmulationSchedule(
+		TEXT("tango.Net.EmulationSchedule"),
+		TEXT("tango.Net.EmulationSchedule <SegmentSeconds> <Profile> <Profile> ... - switch the network emulation ")
+		TEXT("profile every SegmentSeconds, starting once connected. 'Off' turns emulation off. Used by TestNetEmulation.ps1."),
+		FConsoleCommandWithArgsAndOutputDeviceDelegate::CreateLambda([](const TArray<FString>& Args, FOutputDevice& Output)
+		{
+			const float SegmentSeconds = Args.Num() > 0 ? FCString::Atof(*Args[0]) : 0.f;
+			if (Args.Num() < 2 || SegmentSeconds <= 0.f)
+			{
+				Output.Log(TEXT("Usage: tango.Net.EmulationSchedule <SegmentSeconds> <Profile> <Profile> ..."));
+				return;
+			}
+			UTangoNetStatsSubsystem* Subsystem = FindNetStatsSubsystem();
+			if (!Subsystem)
+			{
+				Output.Log(TEXT("tango.Net.EmulationSchedule: no UTangoNetStatsSubsystem (client game only)"));
+				return;
+			}
+			Subsystem->StartEmulationSchedule(SegmentSeconds, TArray<FString>(Args.GetData() + 1, Args.Num() - 1));
+		}));
 }
 
 void UTangoNetStatsSubsystem::Initialize(FSubsystemCollectionBase& Collection)
@@ -50,8 +88,73 @@ void UTangoNetStatsSubsystem::Deinitialize()
 {
 	UDebugDrawService::Unregister(DrawHandle);
 	FTSTicker::RemoveTicker(LogTickerHandle);
+	FTSTicker::RemoveTicker(ScheduleTickerHandle);
 
 	Super::Deinitialize();
+}
+
+void UTangoNetStatsSubsystem::StartEmulationSchedule(float InSegmentSeconds, const TArray<FString>& InProfiles)
+{
+	FTSTicker::RemoveTicker(ScheduleTickerHandle);
+
+	ScheduleProfiles = InProfiles;
+	ScheduleSegmentSeconds = InSegmentSeconds;
+	ScheduleSegment = INDEX_NONE;
+	SegmentStartSeconds = 0.0;
+
+	// Parsed by Scripts/TestNetEmulation.ps1 - keep the format stable.
+	UE_LOG(LogTangoNet, Log, TEXT("NetEmuSchedule Start SegmentSec=%.1f Segments=%d Profiles=%s"),
+		ScheduleSegmentSeconds, ScheduleProfiles.Num(), *FString::Join(ScheduleProfiles, TEXT(",")));
+
+	ScheduleTickerHandle = FTSTicker::GetCoreTicker().AddTicker(
+		FTickerDelegate::CreateUObject(this, &UTangoNetStatsSubsystem::TickSchedule), ScheduleTickSeconds);
+}
+
+bool UTangoNetStatsSubsystem::TickSchedule(float DeltaTime)
+{
+	const double Now = FPlatformTime::Seconds();
+
+	if (ScheduleSegment == INDEX_NONE)
+	{
+		if (!IsConnected())
+		{
+			return true; // wait for the connection; -ExecCmds runs before the client has joined
+		}
+	}
+	else if (Now - SegmentStartSeconds < ScheduleSegmentSeconds)
+	{
+		return true;
+	}
+
+	++ScheduleSegment;
+	if (ScheduleSegment >= ScheduleProfiles.Num())
+	{
+		UE_LOG(LogTangoNet, Log, TEXT("NetEmuSchedule Done Segments=%d"), ScheduleProfiles.Num());
+		ScheduleTickerHandle.Reset();
+		return false; // the last profile stays applied
+	}
+
+	SegmentStartSeconds = Now;
+	ApplyEmulationProfile(ScheduleProfiles[ScheduleSegment]);
+	UE_LOG(LogTangoNet, Log, TEXT("NetEmuSchedule Seg=%d Profile=%s Emu=[%s]"),
+		ScheduleSegment, *ScheduleProfiles[ScheduleSegment], *DescribeEmulationSettings());
+	return true;
+}
+
+void UTangoNetStatsSubsystem::ApplyEmulationProfile(const FString& Profile) const
+{
+	// Reuse the engine commands so a profile is applied exactly as it is from the console.
+	const FString Command = Profile.Equals(TEXT("Off"), ESearchCase::IgnoreCase)
+		? FString(TEXT("NetEmulation.Off"))
+		: FString::Printf(TEXT("NetEmulation.PktEmulationProfile %s"), *Profile);
+	GEngine->Exec(GetGameInstance()->GetWorld(), *Command);
+}
+
+bool UTangoNetStatsSubsystem::IsConnected() const
+{
+	const UWorld* World = GetWorld();
+	const UNetDriver* NetDriver = World ? World->GetNetDriver() : nullptr;
+	return NetDriver && NetDriver->ServerConnection;
 }
 
 bool UTangoNetStatsSubsystem::TryReadMeasuredStats(FTangoMeasuredNetStats& OutStats) const
@@ -113,9 +216,10 @@ bool UTangoNetStatsSubsystem::LogStats(float DeltaTime)
 	if (TryReadMeasuredStats(Stats))
 	{
 		// Parsed by Scripts/TestNetEmulation.ps1 - keep the key=value format stable.
-		UE_LOG(LogTangoNet, Log, TEXT("NetStats Emu=[%s] RttMs=%.1f JitterMs=%.1f InLoss=%.2f OutLoss=%.2f InPps=%d OutPps=%d"),
+		// Seg = current emulation schedule segment (-1 before / without a schedule).
+		UE_LOG(LogTangoNet, Log, TEXT("NetStats Emu=[%s] RttMs=%.1f JitterMs=%.1f InLoss=%.2f OutLoss=%.2f InPps=%d OutPps=%d Seg=%d"),
 			*DescribeEmulationSettings(), Stats.RttMs, Stats.JitterMs, Stats.InLossPercent, Stats.OutLossPercent,
-			Stats.InPacketsPerSecond, Stats.OutPacketsPerSecond);
+			Stats.InPacketsPerSecond, Stats.OutPacketsPerSecond, ScheduleSegment);
 	}
 	return true; // keep ticking
 }
@@ -124,6 +228,10 @@ bool UTangoNetStatsSubsystem::LogStats(float DeltaTime)
 
 void UTangoNetStatsSubsystem::Initialize(FSubsystemCollectionBase& Collection) { Super::Initialize(Collection); }
 void UTangoNetStatsSubsystem::Deinitialize() { Super::Deinitialize(); }
+void UTangoNetStatsSubsystem::StartEmulationSchedule(float, const TArray<FString>&) {}
+bool UTangoNetStatsSubsystem::TickSchedule(float) { return false; }
+void UTangoNetStatsSubsystem::ApplyEmulationProfile(const FString&) const {}
+bool UTangoNetStatsSubsystem::IsConnected() const { return false; }
 bool UTangoNetStatsSubsystem::TryReadMeasuredStats(FTangoMeasuredNetStats&) const { return false; }
 FString UTangoNetStatsSubsystem::DescribeEmulationSettings() const { return FString(); }
 void UTangoNetStatsSubsystem::DrawOverlay(UCanvas*, APlayerController*) {}

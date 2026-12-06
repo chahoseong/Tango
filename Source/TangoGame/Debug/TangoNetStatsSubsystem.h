@@ -26,6 +26,11 @@ struct FTangoMeasuredNetStats
  * Shows the packet simulation settings in effect next to the measured RTT / jitter / loss,
  * and logs the same values once per second (LogTangoNet) for TestNetEmulation.ps1.
  * Toggle the overlay with `tango.NetStats 0|1`. Compiled out in Shipping (DO_ENABLE_NET_TEST).
+ *
+ * `tango.Net.EmulationSchedule <SegmentSeconds> <Profile> <Profile> ...` switches the emulation
+ * profile on a fixed timetable within one connection ("Off" turns emulation off), so a test can
+ * compare each profile with the Off segments right next to it under the same server and client state.
+ * The schedule starts once connected; each logged sample carries the current segment index (Seg=).
  */
 UCLASS()
 class UTangoNetStatsSubsystem : public UGameInstanceSubsystem
@@ -37,7 +42,26 @@ public:
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual void Deinitialize() override;
 
+	/** Replaces any running schedule. Segments start once the client is connected. */
+	void StartEmulationSchedule(float InSegmentSeconds, const TArray<FString>& InProfiles);
+
 private:
+	/** Advances the emulation schedule; applies the next profile when a segment has elapsed. */
+	bool TickSchedule(float DeltaTime);
+
+	/** Applies one profile through the engine's NetEmulation console commands. */
+	void ApplyEmulationProfile(const FString& Profile) const;
+
+	bool IsConnected() const;
+
+	/** Profiles of the running schedule, one per segment. Empty when no schedule was given. */
+	TArray<FString> ScheduleProfiles;
+	float ScheduleSegmentSeconds = 0.f;
+	/** -1 before the first segment; ScheduleProfiles.Num() once the schedule has finished. */
+	int32 ScheduleSegment = INDEX_NONE;
+	double SegmentStartSeconds = 0.0;
+	FTSTicker::FDelegateHandle ScheduleTickerHandle;
+
 	/** Fills OutStats from the client's connection to the server. Returns false when not connected. */
 	bool TryReadMeasuredStats(FTangoMeasuredNetStats& OutStats) const;
 
