@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Verifies that client-side network emulation profiles are applied, by measuring RTT and loss.
+    Verifies that client-side network emulation profiles are applied, by measuring RTT, jitter and loss.
 
 .DESCRIPTION
     For each profile: start server + client (StartServer/StartClient), wait for the connection,
@@ -10,6 +10,14 @@
 
     RTT on one PC is not 0 even without emulation (tick/ack timing), so expectations are
     "baseline + added RTT". The baseline is the mean RTT of the Off run, which always runs first.
+
+    Jitter is the engine's UNetConnection::GetAverageJitterInMS(): an EMA (1/16) of
+    |delay(n) - delay(n-1)| over packets the CLIENT receives, so only PktIncomingLag* affects it.
+    Each incoming packet gets an independent uniform delay in [Min, Max] (width W), which adds
+    E|U1 - U2| = W/3. Combined with the Off run's jitter J (independent, symmetric noise), the mean
+    lies in [max(W/3, J), W/3 + J] (Jensen / triangle inequality); JitterMargin widens both ends
+    because J itself varies between runs. This holds while the server's packet interval (~34 ms)
+    exceeds W, so the FIFO reinjection of delayed packets does not hold packets back.
 
     Connection problems are not diagnosed here: if the connection fails, run TestConnection.ps1.
 
@@ -36,12 +44,15 @@ Import-Module (Join-Path $PSScriptRoot 'TangoTestCommon.psm1') -Force
 #   Loss*     : allowed range for the mean loss in EACH direction (percent).
 #               Precision depends on packets/s (drops from ~29 to ~20 as the profile gets worse);
 #               see the pkt/s column before tightening these ranges or shortening MeasureSec.
+#   InLagW    : PktIncomingLagMax - PktIncomingLagMin (ms), the width that produces jitter (see DESCRIPTION)
 $Expected = @{
-    Off     = @{ Emu = 'Out=0-0 In=0-0 Loss=0/0';         AddedRtt = 0;   RttTol = $null; LossMin = 0; LossMax = 0.5 }
-    Good    = @{ Emu = 'Out=15-15 In=15-15 Loss=0/0';     AddedRtt = 30;  RttTol = 10;    LossMin = 0; LossMax = 0.5 }
-    Average = @{ Emu = 'Out=45-55 In=45-55 Loss=1/1';     AddedRtt = 100; RttTol = 10;    LossMin = 0; LossMax = 3 }
-    Bad     = @{ Emu = 'Out=88-112 In=88-112 Loss=5/5';   AddedRtt = 200; RttTol = 15;    LossMin = 3; LossMax = 7 }
+    Off     = @{ Emu = 'Out=0-0 In=0-0 Loss=0/0';         AddedRtt = 0;   RttTol = $null; LossMin = 0; LossMax = 0.5; InLagW = 0 }
+    Good    = @{ Emu = 'Out=15-15 In=15-15 Loss=0/0';     AddedRtt = 30;  RttTol = 10;    LossMin = 0; LossMax = 0.5; InLagW = 0 }
+    Average = @{ Emu = 'Out=45-55 In=45-55 Loss=1/1';     AddedRtt = 100; RttTol = 10;    LossMin = 0; LossMax = 3;   InLagW = 10 }
+    Bad     = @{ Emu = 'Out=88-112 In=88-112 Loss=5/5';   AddedRtt = 200; RttTol = 15;    LossMin = 3; LossMax = 7;   InLagW = 24 }
 }
+# Off-run jitter ranged 1.6-2.5 ms over three runs on 2026-12-06; the margin covers that run-to-run spread.
+$JitterMargin = 1.0
 
 $StatsPattern = 'NetStats Emu=\[(?<emu>[^\]]*)\] RttMs=(?<rtt>[\d.]+) JitterMs=(?<jit>[\d.]+) InLoss=(?<in>[\d.]+) OutLoss=(?<out>[\d.]+) InPps=(?<inpps>\d+) OutPps=(?<outpps>\d+)'
 $Inv = [System.Globalization.CultureInfo]::InvariantCulture
@@ -116,12 +127,28 @@ function Measure-Profile {
     }
 }
 
+function Get-JitterRange {
+    <# Allowed mean jitter (ms) for a profile, given the Off run's jitter. See DESCRIPTION. #>
+    param([string]$ProfileName, [double]$BaselineJitter)
+    $added = $Expected[$ProfileName].InLagW / 3.0
+    [pscustomobject]@{
+        Min = [math]::Max(0, [math]::Max($added, $BaselineJitter) - $JitterMargin)
+        Max = $added + $BaselineJitter + $JitterMargin
+    }
+}
+
 function Test-Measurement {
     <# Compares one measurement to its expectation. Returns a list of failure reasons (empty = pass). #>
-    param([string]$ProfileName, $M, [double]$Baseline)
+    param([string]$ProfileName, $M, [double]$Baseline, [double]$BaselineJitter)
 
     $e = $Expected[$ProfileName]
     $fails = @()
+    if ($ProfileName -ne 'Off') {
+        $j = Get-JitterRange -ProfileName $ProfileName -BaselineJitter $BaselineJitter
+        if ($M.Jitter -lt $j.Min -or $M.Jitter -gt $j.Max) {
+            $fails += ('Jitter {0:N2} not within {1:N2}-{2:N2}' -f $M.Jitter, $j.Min, $j.Max)
+        }
+    }
     if ($M.Emu -ne $e.Emu) { $fails += "configured '$($M.Emu)' != expected '$($e.Emu)'" }
     if ($null -ne $e.RttTol) {
         $target = $Baseline + $e.AddedRtt
@@ -144,6 +171,7 @@ function Test-Measurement {
 $profiles = @('Off') + @($NetEmulation | Where-Object { $_ -ne 'Off' })
 
 $baseline = $null
+$baselineJitter = $null
 $rows = @()
 $allPassed = $true
 
@@ -156,9 +184,9 @@ foreach ($p in $profiles) {
         if ($p -eq 'Off') { break }   # no baseline -> nothing else can be judged
         continue
     }
-    if ($p -eq 'Off') { $baseline = $m.Rtt }
+    if ($p -eq 'Off') { $baseline = $m.Rtt; $baselineJitter = $m.Jitter }
 
-    $fails = @(Test-Measurement -ProfileName $p -M $m -Baseline $baseline)
+    $fails = @(Test-Measurement -ProfileName $p -M $m -Baseline $baseline -BaselineJitter $baselineJitter)
     $status = if ($fails.Count -eq 0) { 'Pass' } else { 'Fail' }
     if ($status -eq 'Fail') { $allPassed = $false }
     Write-TangoResult ([pscustomobject]@{ Status = $status; Stage = $p; Reason = ($fails -join '; ') })
@@ -168,7 +196,9 @@ foreach ($p in $profiles) {
         Result    = $status.ToUpper()
         'RTT ms'  = '{0:N1}' -f $m.Rtt
         'Target'  = if ($p -eq 'Off') { 'baseline' } else { '{0:N1}' -f ($baseline + $Expected[$p].AddedRtt) }
-        'Jitter'  = '{0:N1}' -f $m.Jitter
+        'Jitter'  = '{0:N2}' -f $m.Jitter
+        'Jitter target' = if ($p -eq 'Off') { 'baseline' } else {
+            $j = Get-JitterRange -ProfileName $p -BaselineJitter $baselineJitter; '{0:N2}-{1:N2}' -f $j.Min, $j.Max }
         'In loss' = '{0:N2}%' -f $m.InLoss
         'Out loss'= '{0:N2}%' -f $m.OutLoss
         'pkt/s in/out' = '{0:N0}/{1:N0}' -f $m.InPps, $m.OutPps
