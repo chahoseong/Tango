@@ -141,7 +141,11 @@ function Measure-Run {
         $e = Get-AlignmentError $sweep.T $sweep.A $T $Disp $s
         if ($e -lt $bestErr) { $bestErr = $e; $best = $s }
     }
-    for ($s = [math]::Max(0, $best - 0.01); $s -le $best + 0.01; $s += 0.001) {
+    # 0.0, not 0: with an int literal PowerShell picks Math.Max(int, int) and rounds the start,
+    # which skipped this search entirely once the lag passed ~0.5 s. Bounds are fixed before the
+    # loop so improving $best inside it does not move the window.
+    $fineFrom = [math]::Max(0.0, $best - 0.01); $fineTo = $best + 0.01
+    for ($s = $fineFrom; $s -le $fineTo; $s += 0.001) {
         $e = Get-AlignmentError $sweep.T $sweep.A $T $Disp $s
         if ($e -lt $bestErr) { $bestErr = $e; $best = $s }
     }
