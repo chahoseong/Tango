@@ -118,7 +118,8 @@ function Get-JitterRange {
     $inLag = $Expected[$ProfileName].InLag
     $added = ($inLag[1] - $inLag[0]) / 3.0
     [pscustomobject]@{
-        Min = [math]::Max(0, [math]::Max($added, $BaselineJitter) - $JitterMargin)
+        # 0.0, not 0: with an int literal PowerShell picks Math.Max(int, int) and rounds the bound.
+        Min = [math]::Max(0.0, [math]::Max($added, $BaselineJitter) - $JitterMargin)
         Max = $added + $BaselineJitter + $JitterMargin
     }
 }
