@@ -17,12 +17,15 @@
       Lag ms    time shift that best aligns B's displayed pitch with A's sweep (end-to-end delay + smoothing)
       Err       mean |displayed - A's pitch| at that shift (deg)
 
-    Pass: for every profile, smoothing On has a smaller Step p95 than smoothing Off.
+    A baseline for regression and improvement checks in later stages: it records numbers and judges nothing.
+    The run fails only when it cannot measure (no connection, missing log lines).
+    -SaveResult writes Evals/AimSync/<time>_<commit>.json when every run was measured.
     Connection problems are not diagnosed here: run TestConnection.ps1.
 
 .EXAMPLE
     ./Scripts/TestAimSync.ps1
     ./Scripts/TestAimSync.ps1 -NetEmulation Bad -SweepDegPerSec 120
+    ./Scripts/TestAimSync.ps1 -SaveResult -Label stage2-baseline
 #>
 param(
     [ValidateSet('Off', 'Good', 'Average', 'Bad')]
@@ -32,7 +35,9 @@ param(
     [int]$Port = 7777,
     [int]$WarmupSec = 5,
     [int]$MeasureSec = 20,
-    [int]$ConnectTimeoutSec = 120
+    [int]$ConnectTimeoutSec = 120,
+    [switch]$SaveResult,
+    [string]$Label
 )
 
 $ErrorActionPreference = 'Stop'
@@ -153,6 +158,7 @@ function Measure-Run {
     $frameMs = ($T[-1] - $T[0]) / ($T.Length - 1) * 1000
     [pscustomobject]@{
         Error   = $null
+        Conditions = Get-TangoConditionsLine (Read-TangoLog $logB) 'AimSync'
         RecvMs  = $recvMs
         FrameMs = $frameMs
         StepP95 = $p95
@@ -166,17 +172,25 @@ function Measure-Run {
 
 $rows = @()
 $results = @{}
-$allPassed = $true
+$saved = [ordered]@{}
+$allMeasured = $true
 foreach ($p in $NetEmulation) {
     foreach ($sm in $Smoothing.Keys) {
         Write-Host "`n=== $p / smoothing $sm ===" -ForegroundColor Cyan
         $m = Measure-Run -ProfileName $p -SmoothingName $sm
         if ($m.Error) {
             Write-TangoResult ([pscustomobject]@{ Status = 'Fail'; Stage = "$p/$sm"; Reason = $m.Error })
-            $allPassed = $false
+            $allMeasured = $false
             continue
         }
         $results["$p/$sm"] = $m
+        $saved["$p/Smooth$sm"] = [ordered]@{
+            proxyAimInterpSpeed = if ($m.Conditions) { $m.Conditions.ProxyAimInterpSpeed } else { $null }
+            recvIntervalMs = [math]::Round($m.RecvMs, 1); frameMs = [math]::Round($m.FrameMs, 2)
+            theoryStepDeg = [math]::Round($SweepDegPerSec * $m.RecvMs / 1000, 3)
+            stepP95Deg = [math]::Round($m.StepP95, 3); stepMaxDeg = [math]::Round($m.StepMax, 3)
+            lagMs = [math]::Round($m.LagMs, 1); errDeg = [math]::Round($m.Err, 3)
+        }
         $rows += [pscustomobject]@{
             Profile     = $p
             Smoothing   = $sm
@@ -191,16 +205,43 @@ foreach ($p in $NetEmulation) {
     }
     $off = $results["$p/Off"]; $on = $results["$p/On"]
     if ($off -and $on) {
-        $ok = $on.StepP95 -lt $off.StepP95
-        if (-not $ok) { $allPassed = $false }
-        Write-TangoResult ([pscustomobject]@{
-            Status = if ($ok) { 'Pass' } else { 'Fail' }; Stage = $p
-            Reason = ('step p95 {0:N2} -> {1:N2} deg, lag {2:N0} -> {3:N0} ms' -f $off.StepP95, $on.StepP95, $off.LagMs, $on.LagMs)
-        })
+        Write-Host ('{0}: smoothing step p95 {1:N2} -> {2:N2} deg, lag {3:N0} -> {4:N0} ms' -f $p, $off.StepP95, $on.StepP95, $off.LagMs, $on.LagMs)
     }
 }
 
 Write-Host ''
 $rows | Format-Table -AutoSize | Out-String -Width 220 | Write-Host
 Write-Host "Sweep: $SweepDegPerSec deg/s triangle wave between -60 and 60. Logs: $(Split-Path (Get-TangoLogPath -Folder 'AimSyncTest' -FileName 'x'))"
-exit ([int](-not $allPassed))
+
+if ($SaveResult) {
+    $first = $results.Values | Where-Object { $_.Conditions } | Select-Object -First 1
+    if (-not $allMeasured) {
+        Write-Host 'Not saved: a run could not be measured, so the result would be incomplete.' -ForegroundColor Red
+    }
+    elseif (-not $first) {
+        Write-Host "Not saved: no 'AimSync Conditions' line in the client logs." -ForegroundColor Red
+    }
+    else {
+        $engine = [ordered]@{}
+        foreach ($k in $first.Conditions.Keys) { if ($k -notin 'EngineVersion', 'ProxyAimInterpSpeed') { $engine[$k] = $first.Conditions[$k] } }
+        $profiles = [ordered]@{}; foreach ($p in $NetEmulation) { $profiles[$p] = Get-TangoNetProfileSettings $p }
+        $conditions = [ordered]@{
+            machine  = Get-TangoMachineConditions
+            scenario = [ordered]@{
+                sweep                 = "triangle wave between -60 and 60 deg at $SweepDegPerSec deg/s"
+                smoothing             = 'Off = tango.Aim.ProxyInterpSpeed 0, On = AnimBP value (see results.proxyAimInterpSpeed)'
+                warmupSec             = $WarmupSec
+                measureSec            = $MeasureSec
+                resolution            = '640x360'
+                netEmulationAppliedOn = 'both clients'
+            }
+            netProfiles = $profiles
+            engine   = $engine
+        }
+        $meta = Get-TangoEvalMetadata -Script 'TestAimSync.ps1' -EngineVersion $first.Conditions.EngineVersion
+        $path = Save-TangoEvalResult -Suite 'AimSync' -Label $Label -Metadata $meta -Conditions $conditions `
+            -Results $saved
+        Write-Host "Saved: $path" -ForegroundColor Green
+    }
+}
+exit ([int](-not $allMeasured))

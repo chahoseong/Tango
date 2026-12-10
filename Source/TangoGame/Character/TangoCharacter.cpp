@@ -4,6 +4,7 @@
 
 #include "Camera/CameraComponent.h"
 #include "Character/TangoCharacterMath.h"
+#include "Character/TangoCharacterMovementComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "EnhancedInputComponent.h"
@@ -19,7 +20,9 @@ DEFINE_LOG_CATEGORY_STATIC(LogTangoCharacter, Log, All);
 
 const FName ATangoCharacter::WeaponAttachSocketName(TEXT("weapon_r"));
 
-ATangoCharacter::ATangoCharacter()
+ATangoCharacter::ATangoCharacter(const FObjectInitializer& ObjectInitializer)
+	// ACharacter creates the movement component in its own constructor; this swaps the class it creates.
+	: Super(ObjectInitializer.SetDefaultSubobjectClass<UTangoCharacterMovementComponent>(ACharacter::CharacterMovementComponentName))
 {
 	GetCapsuleComponent()->InitCapsuleSize(42.f, 96.f);
 

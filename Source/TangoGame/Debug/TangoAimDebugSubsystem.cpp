@@ -14,6 +14,8 @@
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
+#include "Engine/NetDriver.h"
+#include "Misc/EngineVersion.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogTangoAim, Log, All);
 
@@ -86,6 +88,10 @@ bool UTangoAimDebugSubsystem::Tick(float DeltaTime)
 	{
 		LogProxies();
 	}
+	else
+	{
+		bConditionsLogged = false;
+	}
 	return true;
 }
 
@@ -113,7 +119,7 @@ void UTangoAimDebugSubsystem::DriveSweep(float DeltaTime, float DegreesPerSecond
 	}
 }
 
-void UTangoAimDebugSubsystem::LogProxies() const
+void UTangoAimDebugSubsystem::LogProxies()
 {
 	const UWorld* World = GetGameInstance()->GetWorld();
 	if (!World)
@@ -130,6 +136,16 @@ void UTangoAimDebugSubsystem::LogProxies() const
 		}
 		if (const UTangoAnimInstance* Anim = Cast<UTangoAnimInstance>(It->GetMesh()->GetAnimInstance()))
 		{
+			if (!bConditionsLogged)
+			{
+				// Values as actually applied in this process (the interp speed includes the CVar override).
+				const UNetDriver* NetDriver = World->GetNetDriver();
+				UE_LOG(LogTangoAim, Log,
+					TEXT("AimSync Conditions EngineVersion=%s NetServerMaxTickRate=%d NetUpdateFrequency=%.1f MinNetUpdateFrequency=%.1f ProxyAimInterpSpeed=%.1f"),
+					*FEngineVersion::Current().ToString(), NetDriver ? NetDriver->GetNetServerMaxTickRate() : -1,
+					It->GetNetUpdateFrequency(), It->GetMinNetUpdateFrequency(), Anim->GetEffectiveProxyAimInterpSpeed());
+				bConditionsLogged = true;
+			}
 			UE_LOG(LogTangoAim, Log, TEXT("AimSync Proxy T=%.4f Received=%.3f Displayed=%.3f"),
 				Now, Anim->GetReceivedAimPitch(), Anim->GetDisplayedAimPitch());
 		}
@@ -169,6 +185,6 @@ void UTangoAimDebugSubsystem::Initialize(FSubsystemCollectionBase& Collection) {
 void UTangoAimDebugSubsystem::Deinitialize() { Super::Deinitialize(); }
 bool UTangoAimDebugSubsystem::Tick(float) { return false; }
 void UTangoAimDebugSubsystem::DriveSweep(float, float, bool) {}
-void UTangoAimDebugSubsystem::LogProxies() const {}
+void UTangoAimDebugSubsystem::LogProxies() {}
 
 #endif // DO_ENABLE_NET_TEST

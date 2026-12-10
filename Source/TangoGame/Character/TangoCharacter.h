@@ -26,7 +26,7 @@ class TANGOGAME_API ATangoCharacter : public ACharacter
 	GENERATED_BODY()
 
 public:
-	ATangoCharacter();
+	explicit ATangoCharacter(const FObjectInitializer& ObjectInitializer);
 
 protected:
 	virtual void PostInitializeComponents() override;

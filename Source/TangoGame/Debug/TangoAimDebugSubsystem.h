@@ -14,6 +14,7 @@
  *                                Replaces the mouse so every run sends the same input.
  *  tango.Debug.AimLog 1          Logs once per frame (LogTangoAim), with FPlatformTime::Seconds() timestamps
  *                                that are comparable across processes on the same PC:
+ *                                  AimSync Conditions ...                                 (once, when a remote character is first seen)
  *                                  AimSync Sweep T=<s> Pitch=<deg>                        (local player)
  *                                  AimSync Proxy T=<s> Received=<deg> Displayed=<deg>     (each simulated proxy)
  *
@@ -34,11 +35,14 @@ private:
 	/** Overlay line under the NetStats overlay: first remote character's received vs displayed pitch. */
 	void DrawOverlay(class UCanvas* Canvas, class APlayerController* PlayerController);
 	void DriveSweep(float DeltaTime, float DegreesPerSecond, bool bLog);
-	void LogProxies() const;
+	void LogProxies();
 
 	FTSTicker::FDelegateHandle TickerHandle;
 	FDelegateHandle DrawHandle;
 
 	/** Degrees travelled along the triangle wave since the sweep started. */
 	double SweepTravel = 0.0;
+
+	/** The conditions line is written once per logging session, when a remote character is first seen. */
+	bool bConditionsLogged = false;
 };

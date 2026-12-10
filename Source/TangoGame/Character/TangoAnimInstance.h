@@ -23,6 +23,8 @@ public:
 	/** Debug/measurement access (TangoAimDebug). Valid on the game thread between animation updates. */
 	float GetReceivedAimPitch() const { return ReceivedAimPitch; }
 	float GetDisplayedAimPitch() const { return AimPitch; }
+	/** Interp speed used by the last update: the asset value or the tango.Aim.ProxyInterpSpeed override. */
+	float GetEffectiveProxyAimInterpSpeed() const { return GameThreadData.ProxyAimInterpSpeed; }
 
 protected:
 	virtual void NativeUpdateAnimation(float DeltaSeconds) override;
