@@ -1,0 +1,92 @@
+{
+  "schemaVersion": 1,
+  "suite": "AimSync",
+  "label": "stage2-baseline",
+  "metadata": {
+    "timestamp": "2026-12-10T16:20:10+09:00",
+    "commit": "39a5daa",
+    "dirty": false,
+    "engineVersion": "5.8.4-0+UE5",
+    "buildConfig": "Development",
+    "script": "TestAimSync.ps1"
+  },
+  "conditions": {
+    "machine": {
+      "cpu": "AMD Ryzen 5 5600X 6-Core Processor",
+      "memoryGB": 31.9,
+      "os": "Microsoft Windows NT 10.0.26300.0",
+      "topology": "server + 2 clients on one PC (127.0.0.1)"
+    },
+    "scenario": {
+      "sweep": "triangle wave between -60 and 60 deg at 90 deg/s",
+      "smoothing": "Off = tango.Aim.ProxyInterpSpeed 0, On = AnimBP value (see results.proxyAimInterpSpeed)",
+      "warmupSec": 5,
+      "measureSec": 20,
+      "resolution": "640x360",
+      "netEmulationAppliedOn": "both clients"
+    },
+    "netProfiles": {
+      "Off": {},
+      "Bad": {
+        "PktLag": "0",
+        "PktLagVariance": "0",
+        "PktJitter": "0",
+        "PktLagMin": "88",
+        "PktLagMax": "112",
+        "PktIncomingLagMin": "88",
+        "PktIncomingLagMax": "112",
+        "PktLoss": "5",
+        "PktIncomingLoss": "5",
+        "PktBufferBloatInMS": "0",
+        "PktIncomingBufferBloatInMS": "0"
+      }
+    },
+    "engine": {
+      "NetServerMaxTickRate": "30",
+      "NetUpdateFrequency": "100.0",
+      "MinNetUpdateFrequency": "2.0"
+    }
+  },
+  "results": {
+    "Off/SmoothOff": {
+      "proxyAimInterpSpeed": "0.0",
+      "recvIntervalMs": 42.8,
+      "frameMs": 9.08,
+      "theoryStepDeg": 3.856,
+      "stepP95Deg": 5.202,
+      "stepMaxDeg": 8.262,
+      "lagMs": 44.0,
+      "errDeg": 1.306
+    },
+    "Off/SmoothOn": {
+      "proxyAimInterpSpeed": "15.0",
+      "recvIntervalMs": 42.3,
+      "frameMs": 9.12,
+      "theoryStepDeg": 3.806,
+      "stepP95Deg": 1.249,
+      "stepMaxDeg": 2.182,
+      "lagMs": 103.0,
+      "errDeg": 0.702
+    },
+    "Bad/SmoothOff": {
+      "proxyAimInterpSpeed": "0.0",
+      "recvIntervalMs": 48.2,
+      "frameMs": 10.19,
+      "theoryStepDeg": 4.341,
+      "stepP95Deg": 5.839,
+      "stepMaxDeg": 12.997,
+      "lagMs": 258.0,
+      "errDeg": 1.693
+    },
+    "Bad/SmoothOn": {
+      "proxyAimInterpSpeed": "15.0",
+      "recvIntervalMs": 48.8,
+      "frameMs": 9.04,
+      "theoryStepDeg": 4.394,
+      "stepP95Deg": 1.373,
+      "stepMaxDeg": 2.858,
+      "lagMs": 318.0,
+      "errDeg": 0.952
+    }
+  }
+}
