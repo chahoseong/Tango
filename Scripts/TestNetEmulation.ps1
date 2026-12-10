@@ -23,8 +23,9 @@
     The expected RTT adds E[ceil(D/F)*F - D] for both directions, D uniform over the profile's
     range and F the client's mean frame time in that segment (from the log lines' frame counter).
     Checked on 2026-12-06: Good/Average at ~150 fps and Good at 60 fps (t.MaxFPS) match within
-    0.7 ms. Bad measured ~2-2.7 ms above the model; the cause is unknown (possibly loss inflating
-    the ack-based RTT samples, as the gap grows with loss) and it is left inside RttTol.
+    0.7 ms. Bad measures consistently above the model (+1.4 to +3.4 ms over six runs); the cause is
+    unknown (possibly loss inflating the ack-based RTT samples, as the gap grows with loss) and it
+    is left inside RttTol.
 
     Jitter is the engine's UNetConnection::GetAverageJitterInMS(): an EMA (1/16) of
     |delay(n) - delay(n-1)| over packets the CLIENT receives, so only PktIncomingLag* affects it.
@@ -35,6 +36,10 @@
     reinjection of delayed packets does not hold packets back.
 
     Loss is judged on all of a profile's segments together.
+
+    Tolerances are set from measurement noise (see $Expected). Avoid heavy work on the PC and do not
+    use it while the test runs. On a failure, look at Off drift and the server's pkt/s first: a
+    large drift or a server below ~29 pkt/s points at the machine, not the emulation.
 
     Connection problems are not diagnosed here: if the connection fails, run TestConnection.ps1.
 
@@ -63,11 +68,23 @@ Import-Module (Join-Path $PSScriptRoot 'TangoTestCommon.psm1') -Force
 #   Loss*     : allowed range for the mean loss in EACH direction (percent)
 #   OutLag/InLag : [Min, Max] delay per direction (ms) = PktLagMin/Max and PktIncomingLagMin/Max;
 #               used for the frame wait (RTT) and, for InLag, the width that produces jitter
+#
+# How the tolerances were set (2026-12-10, six runs of this script: 2026-12-06 and five on 2026-12-10,
+# all with the server at 29 pkt/s, Off drift <= 0.8 ms, client frame 6.4-6.7 ms):
+#   RttTol  : |mean deviation| + 3 x run-to-run standard deviation, rounded up to 0.5 ms, at least 2 ms.
+#             Measured: Good -0.23 +- 0.14, Average +0.12 +- 0.42, Bad +2.52 +- 0.82 ms.
+#             Computed: Good 0.6, Average 1.4, Bad 5.0 ms. The 2 ms floor is a judgement, not a
+#             statistic: six runs are few, and at another frame rate the frame wait model was off by
+#             up to 0.7 ms (Good at 60 fps).
+#   Loss*   : configured loss +- 3 binomial standard errors over 44 s of incoming packets (29 pkt/s,
+#             ~1276 packets; the outgoing direction has more packets, so it is covered too):
+#             1% -> 0.16-1.84, 5% -> 3.17-6.83. Good/Off allow up to 0.5% for none configured.
+#             This excludes 0% for Average, so loss that is not applied fails.
 $Expected = @{
-    Off     = @{ Emu = 'Out=0-0 In=0-0 Loss=0/0';       AddedRtt = 0;   RttTol = $null; LossMin = 0; LossMax = 0.5; OutLag = 0, 0;    InLag = 0, 0 }
-    Good    = @{ Emu = 'Out=15-15 In=15-15 Loss=0/0';   AddedRtt = 30;  RttTol = 10;    LossMin = 0; LossMax = 0.5; OutLag = 15, 15;  InLag = 15, 15 }
-    Average = @{ Emu = 'Out=45-55 In=45-55 Loss=1/1';   AddedRtt = 100; RttTol = 10;    LossMin = 0; LossMax = 3;   OutLag = 45, 55;  InLag = 45, 55 }
-    Bad     = @{ Emu = 'Out=88-112 In=88-112 Loss=5/5'; AddedRtt = 200; RttTol = 15;    LossMin = 3; LossMax = 7;   OutLag = 88, 112; InLag = 88, 112 }
+    Off     = @{ Emu = 'Out=0-0 In=0-0 Loss=0/0';       AddedRtt = 0;   RttTol = $null; LossMin = 0;   LossMax = 0.5; OutLag = 0, 0;    InLag = 0, 0 }
+    Good    = @{ Emu = 'Out=15-15 In=15-15 Loss=0/0';   AddedRtt = 30;  RttTol = 2;     LossMin = 0;   LossMax = 0.5; OutLag = 15, 15;  InLag = 15, 15 }
+    Average = @{ Emu = 'Out=45-55 In=45-55 Loss=1/1';   AddedRtt = 100; RttTol = 2;     LossMin = 0.2; LossMax = 1.8; OutLag = 45, 55;  InLag = 45, 55 }
+    Bad     = @{ Emu = 'Out=88-112 In=88-112 Loss=5/5'; AddedRtt = 200; RttTol = 5;     LossMin = 3.2; LossMax = 6.8; OutLag = 88, 112; InLag = 88, 112 }
 }
 # Off jitter ranged 1.6-2.5 ms over separate runs on 2026-12-06; the margin covers that spread.
 $JitterMargin = 1.0
