@@ -136,7 +136,8 @@ function Get-TangoEvalMetadata {
     <# Identification of a run. EngineVersion comes from the game's own Conditions line. #>
     param([string]$Script, [string]$EngineVersion)
     $commit = (& git -C $ProjectRoot rev-parse --short HEAD 2>$null)
-    $dirty = [bool](& git -C $ProjectRoot status --porcelain 2>$null)
+    # Evals/ is left out: results saved earlier in the same session are not code changes.
+    $dirty = [bool](& git -C $ProjectRoot status --porcelain -- . ':(exclude)Evals' 2>$null)
     [ordered]@{
         timestamp     = (Get-Date).ToString('yyyy-MM-ddTHH:mm:sszzz')
         commit        = $commit
